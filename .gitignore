@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Raw benchmark data (large, re-downloadable — see data/README.md)
+data/raw/**
+!data/raw/.gitkeep
+
+# Generated artefacts
+data/*.db
+data/*.sqlite
+*.db-journal
+reports/figures/*.png
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
