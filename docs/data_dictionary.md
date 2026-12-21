@@ -26,6 +26,7 @@ member (and the instructor) can reproduce a result from `data/raw` alone.
 | `plan_stops` | One stop of one route, in visit order | `plan_id`, `route_id`, `seq`, `customer_id`, `arrival`, `departure`, `load_after` |
 | `scenarios` | One what-if scenario definition | `scenario_id`, `base_instance`, `params_json` |
 | `runs` | One execution record (reproducibility log) | `instance`, `method`, `seed`, `time_budget`, `runtime_s`, `distance`, `gap_to_bks` |
+| `best_known` | Published best-known solution of one benchmark instance | `instance`, `vehicles`, `distance`, `reference` |
 
 ## Field notes
 

@@ -47,7 +47,7 @@ RouteWise/
 │   ├── etl.py              Raw files → SQLite, one idempotent command
 │   ├── metrics.py          Distance, on-time %, lateness, gap to best-known
 │   └── config.py           Paths and constants
-├── sql/schema.sql          SQLite schema (9 tables, see docs/data_dictionary.md)
+├── sql/schema.sql          SQLite schema (10 tables, see docs/data_dictionary.md)
 ├── data/raw/               Benchmark files, not committed — see data/README.md
 ├── dashboard/app.py        Streamlit interface
 ├── notebooks/              Exploration and evaluation notebooks
@@ -66,10 +66,12 @@ pip install -r requirements.txt
 # 1. Download the benchmark instances into data/raw/ (see data/README.md)
 # 2. Build the database
 python -m routewise.etl
-# 3. Run the dashboard
+# 3. Run the baseline B1 over every loaded instance
+python -m routewise.b1
+# 4. Run the dashboard
 streamlit run dashboard/app.py
-# 4. Run the tests
-pytest
+# 5. Run the tests (standard library only)
+python -m unittest discover -s tests -t .
 ```
 
 ## Data
@@ -113,7 +115,7 @@ Every plan produced by any method passes the **independent validator** before it
 | --- | --- | --- |
 | Nov 2026 | Proposal (2 pages) submitted | done — see `docs/proposal/` |
 | Nov 2026 | Proposal presentation (6 + 4 min) | done — see `docs/presentation/` |
-| Dec 2026 | Data, schema, validator, baseline B1 | in progress — plan in `docs/planning/` |
+| Dec 2026 | Data, schema, validator, baseline B1 | done — 56 Solomon instances loaded, 19 tests passing |
 | Jan 2027 | Evaluation, report, final package | planned |
 | Jan 2027 | Final demonstration | planned |
 

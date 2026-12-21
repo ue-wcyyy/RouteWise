@@ -9,6 +9,9 @@ venv/
 # Jupyter
 .ipynb_checkpoints/
 
+# Test scratch
+tests/_tmp/
+
 # Raw benchmark data (large, re-downloadable — see data/README.md)
 data/raw/**
 !data/raw/.gitkeep

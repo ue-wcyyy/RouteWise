@@ -10,9 +10,10 @@ The raw benchmark instances are **not committed** (size, licensing clarity). Dow
 | Solomon (1987) | 25 / 50 / 100 customers, 56 instances | <https://www.sintef.no/projectweb/top/vrptw/solomon-benchmark/> | `data/raw/solomon/` |
 | Gehring & Homberger (2002) | 200 / 400 / 600 / 800 / 1 000 customers | <https://www.sintef.no/projectweb/top/vrptw/homberger-benchmark/> | `data/raw/homberger/` |
 
-Both pages also publish **best-known solutions** — save those tables as
-`data/raw/bks_solomon.csv` and `data/raw/bks_homberger.csv` (one row per instance: instance name,
-vehicles, total distance) so that gap-to-best-known can be computed reproducibly.
+Both pages also publish **best-known solutions**. The Solomon 100-customer table has been scraped
+and committed at `data/bks/bks_solomon.csv` (columns: instance, vehicles, distance) so that
+gap-to-best-known is computed from a file in the repository. Add a `bks_homberger.csv` the same way
+when the extended instances are loaded.
 
 ## Text format (Solomon-family)
 
@@ -32,11 +33,12 @@ before parsing.
 
 ```
 data/
+├── bks/
+│   └── bks_solomon.csv        committed (scraped from the SINTEF table)
 ├── raw/
-│   ├── solomon/       C101.txt ... RC208.txt
+│   ├── solomon/       C101.txt ... RC208.txt (the SINTEF zip extracts into In/)
 │   ├── homberger/     c1_2_1.txt ... rc2_10_5.txt
-│   ├── bks_solomon.csv
-│   └── bks_homberger.csv
+│   └── solomon-100.zip
 └── routewise.db       created by `python -m routewise.etl` (git-ignored)
 ```
 

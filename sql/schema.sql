@@ -1,5 +1,5 @@
 -- RouteWise schema — SQLite
--- Nine tables mirror the decision pipeline:
+-- Ten tables mirror the decision pipeline:
 --   instances -> customers / vehicles / distance_matrix -> plans / plan_stops -> runs
 -- A "plan" is one day's assignment-and-sequence produced by one method (B1, H1 or S1).
 -- See docs/data_dictionary.md for the field definitions.
@@ -115,4 +115,12 @@ CREATE TABLE IF NOT EXISTS runs (
     scenario_id   TEXT,
     executed_at   TEXT    NOT NULL,
     FOREIGN KEY (scenario_id) REFERENCES scenarios (scenario_id)
+);
+
+-- Published best-known solutions, one row per benchmark instance. Used for gap-to-BKS.
+CREATE TABLE IF NOT EXISTS best_known (
+    instance    TEXT    PRIMARY KEY,
+    vehicles    INTEGER,
+    distance    REAL    NOT NULL,
+    reference   TEXT
 );

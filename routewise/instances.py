@@ -14,6 +14,7 @@ Time is in the benchmark's own units (minutes), travel time equals Euclidean dis
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
@@ -38,10 +39,86 @@ class Instance:
     depot: Customer
     customers: tuple[Customer, ...]
 
+    @property
+    def n_customers(self) -> int:
+        return len(self.customers)
+
+    def by_id(self) -> dict[int, Customer]:
+        return {c.customer_id: c for c in self.customers}
+
+
+def _numbers(line: str) -> list[float]:
+    """Return the numeric tokens of a line, or [] if the line is not pure numeric."""
+    out: list[float] = []
+    for token in line.split():
+        try:
+            out.append(float(token))
+        except ValueError:
+            return []
+    return out
+
+
+def parse_text(text: str, name: str) -> Instance:
+    """Parse the text of one benchmark file (Solomon layout)."""
+    vehicle_count: int | None = None
+    capacity: int | None = None
+    customers: list[Customer] = []
+    section: str | None = None
+
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        upper = line.upper()
+        if upper.startswith("VEHICLE"):
+            section = "vehicle"
+            continue
+        if upper.startswith("CUSTOMER"):
+            section = "customer"
+            continue
+        if upper.startswith("NUMBER") or upper.startswith("CUST NO"):
+            continue
+        nums = _numbers(line)
+        if not nums:
+            continue
+        if section == "vehicle" and len(nums) >= 2 and vehicle_count is None:
+            vehicle_count = int(nums[0])
+            capacity = int(nums[1])
+        elif section == "customer" and len(nums) >= 7:
+            customers.append(
+                Customer(
+                    customer_id=int(nums[0]),
+                    x=nums[1],
+                    y=nums[2],
+                    demand=int(round(nums[3])),
+                    ready_time=nums[4],
+                    due_time=nums[5],
+                    service_time=nums[6],
+                )
+            )
+
+    if vehicle_count is None or capacity is None:
+        raise ValueError(f"{name}: vehicle count / capacity not found")
+    if not customers:
+        raise ValueError(f"{name}: no customer rows found")
+    depot = next((c for c in customers if c.customer_id == 0), None)
+    if depot is None:
+        raise ValueError(f"{name}: depot row (customer 0) missing")
+    rest = tuple(c for c in customers if c.customer_id != 0)
+    return Instance(
+        name=name,
+        vehicle_count=vehicle_count,
+        capacity=capacity,
+        depot=depot,
+        customers=rest,
+    )
+
 
 def parse_instance(path: str | Path) -> Instance:
     """Read one benchmark file and return an :class:`Instance`."""
-    raise NotImplementedError("Week 1 task — see docs/planning/sprint_plan.md")
+    path = Path(path)
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    return parse_text(text, name=path.stem.upper())
 
 
 def travel_time(a: Customer, b: Customer) -> float:
@@ -52,6 +129,6 @@ def travel_time(a: Customer, b: Customer) -> float:
 
 
 def iter_instances(folder: str | Path) -> Iterator[Instance]:
-    """Yield every ``*.txt`` instance in a folder."""
-    for path in sorted(Path(folder).glob("*.txt")):
+    """Yield every ``*.txt`` instance in a folder (recursively)."""
+    for path in sorted(Path(folder).rglob("*.txt")):
         yield parse_instance(path)
