@@ -126,6 +126,7 @@ Every plan produced by any method passes the **independent validator** before it
 - `docs/planning/sprint_plan.md` — work plan for the Christmas break
 - `docs/data_dictionary.md` — table and field definitions (living document)
 - `docs/architecture.md` — how data, models and interface fit together
+- `docs/decisions.md` — decision log (e.g. why B1 is kept as specified)
 
 ## Academic integrity
 
