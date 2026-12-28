@@ -17,13 +17,12 @@ from __future__ import annotations
 import math
 import sqlite3
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
 from . import config, metrics
 from .instances import Instance, iter_instances, travel_time
 from .plan import Plan, Route
-from .validator import validate
+from .store import save_result
 
 
 def _zones(instance: Instance) -> list[list]:
@@ -100,58 +99,16 @@ def run_baseline(db_path: str | Path | None = None, raw_dir: str | Path | None =
     if not db_path.exists():
         raise FileNotFoundError(f"{db_path} not found - run `python -m routewise.etl` first")
     conn = sqlite3.connect(db_path)
-    bks = dict(conn.execute("SELECT instance, distance FROM best_known"))
     rows: list[dict] = []
     for instance in iter_instances(raw_dir / "solomon"):
-        plan = build_plan(instance)
-        violations = validate(instance, plan)
-        result = metrics.evaluate(instance, plan)
-        gap = (metrics.gap_to_best_known(result["distance"], bks[instance.name])
-               if instance.name in bks else None)
-        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        plan_id = f"B1-{instance.name}"
-        conn.execute("DELETE FROM plan_stops WHERE plan_id=?", (plan_id,))
-        conn.execute("DELETE FROM plans WHERE plan_id=?", (plan_id,))
-        conn.execute(
-            "INSERT INTO plans (plan_id, instance, method, seed, time_budget, feasible, "
-            "total_distance, vehicles_used, late_minutes, on_time_pct, runtime_s, created_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-            (plan_id, instance.name, "B1", None, None, 0 if violations else 1,
-             result["distance"], result["vehicles_used"], result["late_minutes"],
-             result["on_time_pct"], plan.runtime_s, now),
-        )
-        stops = []
-        for route in plan.routes:
-            arrivals, departures, loads, _ = metrics.route_schedule(instance, route)
-            for seq, (cid, arr, dep, load) in enumerate(
-                zip(route.customers, arrivals, departures, loads), start=1
-            ):
-                stops.append((plan_id, route.vehicle_id, seq, cid, arr, dep, load))
-        conn.executemany(
-            "INSERT INTO plan_stops (plan_id, route_id, seq, customer_id, arrival, departure, load_after) "
-            "VALUES (?,?,?,?,?,?,?)",
-            stops,
-        )
-        conn.execute(
-            "INSERT INTO runs (instance, method, seed, time_budget, runtime_s, distance, vehicles, "
-            "gap_to_bks, validator_ok, scenario_id, executed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (instance.name, "B1", None, None, plan.runtime_s, result["distance"],
-             result["vehicles_used"], gap, 0 if violations else 1, None, now),
-        )
-        rows.append({
-            "instance": instance.name,
-            "distance": result["distance"],
-            "vehicles": result["vehicles_used"],
-            "on_time_pct": result["on_time_pct"],
-            "late_minutes": result["late_minutes"],
-            "gap_to_bks": gap,
-            "violations": len(violations),
-        })
+        row = save_result(conn, instance, build_plan(instance))
+        gap = row["gap_to_bks"]
+        rows.append(row)
         if verbose:
-            print(f"{instance.name:8s} dist {result['distance']:9.2f}  vehicles "
-                  f"{result['vehicles_used']:2d}  on-time {result['on_time_pct']:5.1f}%  "
+            print(f"{instance.name:8s} dist {row['distance']:9.2f}  vehicles "
+                  f"{row['vehicles']:2d}  on-time {row['on_time_pct']:5.1f}%  "
                   f"gap {gap * 100 if gap is not None else float('nan'):6.2f}%  "
-                  f"violations {len(violations)}")
+                  f"violations {row['violations']}")
     conn.commit()
     conn.close()
     return rows
