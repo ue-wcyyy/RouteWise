@@ -68,9 +68,11 @@ pip install -r requirements.txt
 python -m routewise.etl
 # 3. Run the baseline B1 over every loaded instance
 python -m routewise.b1
-# 4. Run the dashboard
+# 4. Run S1 (OR-Tools); about 28 min at 30 s per instance
+python -m routewise.s1 --budget 30
+# 5. Run the dashboard
 streamlit run dashboard/app.py
-# 5. Run the tests (standard library only)
+# 6. Run the tests (standard library only)
 python -m unittest discover -s tests -t .
 ```
 
