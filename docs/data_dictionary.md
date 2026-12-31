@@ -33,20 +33,29 @@ member (and the instructor) can reproduce a result from `data/raw` alone.
 - `plans.feasible` — set from the **independent validator**, not from the solver's own claim.
 - `plans.time_budget` — seconds given to S1/H1; the solver returns its best plan at the deadline.
 - `runs.gap_to_bks` — `(distance − best_known) / best_known` for that instance, if a best-known value
-  exists in `data/raw/bks_*.csv`.
+  exists in `data/bks/bks_*.csv`.
 - `scenarios.params_json` — e.g. `{"fleet_delta": -1, "speed_factor": 1.2, "demand_factor": 1.2}`.
 
-## Derived rules (to be filled as the ETL is implemented)
+## Best-known values
 
-| Rule | Definition | Parameter | Where stored |
-| --- | --- | --- | --- |
-| Mixed fleet | vehicle capacities per scenario | e.g. `60, 60, 60, 100` | `vehicles`, `scenarios` |
-| Shift | shift length with break | e.g. 8 h minus 30 min | `vehicles.shift_start/end` |
-| Disruption | driver absence / breakdown / +20 % demand | scenario parameters | `scenarios` |
-| Travel time | Euclidean distance at unit speed | speed factor per scenario | `distance_matrix`, `scenarios` |
+`data/bks/bks_solomon.csv` — the 56 best-known solutions published on the SINTEF TOP
+100-customers page (<https://www.sintef.no/projectweb/top/vrptw/100-customers/>), scraped on
+2026-12-21 (columns: instance, vehicles, distance; values as published, distance rounded to two
+decimals). Note the SINTEF convention: minimise vehicles first, distance second — so a distance
+below the published value with more vehicles is not an improvement (see `docs/formulation.md`).
+
+## Derived rules — implementation status
+
+| Rule | Definition | Status |
+| --- | --- | --- |
+| Travel time | Euclidean distance at unit speed | implemented — `distance_matrix` |
+| Disruption | driver absent, demand +20 %, travel time ±20 % | implemented in `routewise/scenarios.py` as in-memory instance transforms; results in `reports/scenarios_*.csv`; **not** yet stored in the `scenarios` table |
+| Mixed fleet | vehicle capacities per scenario | planned — not implemented (vehicles are homogeneous, capacity = benchmark capacity) |
+| Shift | shift length with break | planned — not implemented (shift = depot horizon) |
 
 ## Reproducibility
 
-`python -m routewise.etl` rebuilds the database from `data/raw` idempotently and writes any derived
-rule and seed into `scenarios`. Deleting `data/routewise.db` and re-running must give the same file
-(except timestamps).
+`python -m routewise.etl` rebuilds the database from `data/raw` (plus `data/bks`) idempotently.
+Deleting `data/routewise.db` and re-running must give the same content. The `scenarios` table is
+currently empty; it is reserved for the depot scenario layer once that layer stores its rules and
+seeds.

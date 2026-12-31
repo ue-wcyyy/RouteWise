@@ -7,10 +7,12 @@ benchmark files (Solomon / Gehring & Homberger, best-known values)
 routewise.instances   parse .txt -> Instance (depot, customers, vehicles)
         │
         ▼
-routewise.etl         add depot scenario layer, validate, write SQLite
+routewise.etl         validate, write SQLite (depot scenario layer: planned)
         │
         ▼
 data/routewise.db     depot · customers · orders · vehicles · distance_matrix
+        │              (currently a documented mirror: the solvers parse the raw files directly;
+        │               reading the model input from SQLite is planned)
         │
         ├──▶ B1  baseline (today's practice)          ┐
         ├──▶ H1  own heuristic (Clarke–Wright + LS)   ├─ routewise models
