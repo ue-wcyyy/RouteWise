@@ -48,6 +48,7 @@ RouteWise/
 │   ├── metrics.py          Distance, on-time %, lateness, gap to best-known
 │   └── config.py           Paths and constants
 ├── sql/schema.sql          SQLite schema (10 tables, see docs/data_dictionary.md)
+├── tools/                  Helper scripts (derive the Solomon 25 / 50-customer sets)
 ├── data/raw/               Benchmark files, not committed — see data/README.md
 ├── dashboard/app.py        Streamlit interface
 ├── notebooks/              Exploration and evaluation notebooks
@@ -64,31 +65,43 @@ python -m venv .venv
 pip install -r requirements.txt
 
 # 1. Download the benchmark instances into data/raw/ (see data/README.md)
-# 2. Build the database
+# 2. Derive the Solomon 25 / 50-customer sets from the 100-customer files
+python tools/derive_solomon_subinstances.py
+# 3. Build the database (reads solomon/, solomon25/, solomon50/, homberger/)
 python -m routewise.etl
-# 3. Run the baseline B1 over every loaded instance
+# 4. Run the baseline B1 over the 56 original Solomon 100-customer instances
 python -m routewise.b1
-# 4. Run S1 (OR-Tools); about 28 min at 30 s per instance
+# 5. Run S1 (OR-Tools); about 28 min at 30 s per instance
 python -m routewise.s1 --budget 30
-# 5. Run the dashboard
+# 6. Run the dashboard
 streamlit run dashboard/app.py
-# 6. Run the tests (standard library only)
+# 7. Run the tests (standard library only; OR-Tools tests skip when it is missing)
 python -m unittest discover -s tests -t .
 ```
+
+The B1 / H1 / S1 / scenario command lines currently iterate `data/raw/solomon/` (the 56 original
+100-customer instances). The derived 25 / 50-customer sets and the Gehring & Homberger 200 set are
+loaded into the database and usable from the library; adding them to the standard CLI sweeps is
+still open.
 
 ## Data
 
 No company data is available to the team, so the decision is instantiated on two standard VRPTW
-benchmark families, both distributed with published best-known solutions by the SINTEF TOP library:
+benchmark families, distributed through the SINTEF TOP library:
 
 - **Solomon (1987)** — 56 instances, 25 / 50 / 100 customers, clustered, random and mixed geometry
-  (<https://www.sintef.no/projectweb/top/vrptw/solomon-benchmark/>).
+  (<https://www.sintef.no/projectweb/top/vrptw/solomon-benchmark/>). All 168 are loaded; the
+  25 / 50 sets are derived from the 100-customer files (`tools/derive_solomon_subinstances.py`).
 - **Gehring & Homberger (2002)** — extended instances, 200–1 000 customers
-  (<https://www.sintef.no/projectweb/top/vrptw/homberger-benchmark/>).
+  (<https://www.sintef.no/projectweb/top/vrptw/homberger-benchmark/>). The 60 instances with 200
+  customers are loaded; 400–1 000 are planned.
 
-On top of a benchmark instance we derive a **depot scenario layer**: a mixed fleet, shifts with a
-break, 2–4-hour windows and disruption events (driver absence, breakdown, +20 % demand). Every
-derived rule, parameter and seed is recorded in the data dictionary.
+Best-known solutions are committed under `data/bks/` (SINTEF 100- and 200-customers tables, 56 + 60
+rows). On top of a benchmark instance the proposal derives a **depot scenario layer**: a mixed
+fleet, shifts with a break, 2–4-hour windows and disruption events. Status on 2027-01-01:
+disruptions (driver absence, +20 % demand, ±20 % travel time) run in memory through
+`routewise/scenarios.py`; mixed fleet, shift with break and storing scenarios in the `scenarios`
+table are planned. Every derived rule, parameter and seed is recorded in the data dictionary.
 
 **Known limitations** (carried in the proposal and the report): Euclidean distances ignore congestion
 and one-way streets; benchmark vehicles are identical, so our mixed fleet is a derived layer; demand
@@ -117,7 +130,7 @@ Every plan produced by any method passes the **independent validator** before it
 | --- | --- | --- |
 | Nov 2026 | Proposal (2 pages) submitted | done — see `docs/proposal/` |
 | Nov 2026 | Proposal presentation (6 + 4 min) | done — see `docs/presentation/` |
-| Dec 2026 | Data, schema, validator, baseline B1 | done — 56 Solomon instances loaded, 19 tests passing |
+| Dec 2026 | Data, schema, validator, baseline B1 | done — 228 instances loaded (168 Solomon + 60 GH 200), 116 best-known rows, 32 tests pass (5 skip without OR-Tools) |
 | Jan 2027 | Evaluation, report, final package | planned |
 | Jan 2027 | Final demonstration | planned |
 

@@ -42,7 +42,8 @@ def rebuild(raw_dir: str | Path | None = None, db_path: str | Path | None = None
     conn.executescript(config.SCHEMA_SQL.read_text(encoding="utf-8"))
     counts = {"instances": 0, "customers": 0, "vehicles": 0, "distance_rows": 0, "best_known": 0}
 
-    for folder in (raw_dir / "solomon", raw_dir / "homberger"):
+    for folder in (raw_dir / "solomon", raw_dir / "solomon25", raw_dir / "solomon50",
+                   raw_dir / "homberger"):
         if not folder.exists():
             continue
         for instance in iter_instances(folder):

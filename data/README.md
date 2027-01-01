@@ -1,21 +1,43 @@
 # Data
 
-The raw benchmark instances are **not committed** (size, licensing clarity). Download them into
-`data/raw/` as described below; `routewise.etl` reads only from that folder.
+The raw benchmark instances are **not committed** (size, licensing clarity). They live under
+`data/raw/` in four folders — `solomon/`, `solomon25/`, `solomon50/`, `homberger/` — and
+`routewise.etl` reads all four. The best-known solutions are committed under `data/bks/`.
 
 ## Where to download
 
 | Family | Size | Source | Place in |
 | --- | --- | --- | --- |
-| Solomon (1987) | 25 / 50 / 100 customers, 56 instances | <https://www.sintef.no/projectweb/top/vrptw/solomon-benchmark/> | `data/raw/solomon/` |
-| Gehring & Homberger (2002) | 200 / 400 / 600 / 800 / 1 000 customers | <https://www.sintef.no/projectweb/top/vrptw/homberger-benchmark/> | `data/raw/homberger/` |
+| Solomon (1987), 100 customers | 56 instances | <https://www.sintef.no/globalassets/project/top/vrptw/solomon/solomon-100.zip> (linked from the Solomon benchmark page) | `data/raw/solomon/` (extract into `In/`) |
+| Solomon (1987), 25 / 50 customers | 56 instances each, **derived** | SINTEF convention: first 25 / 50 customers of each 100-customer file | `data/raw/solomon25/`, `data/raw/solomon50/` |
+| Gehring & Homberger (2002), 200 customers | 60 instances | <https://www.sintef.no/globalassets/project/top/vrptw/homberger/200/homberger_200_customer_instances.zip> (linked from the benchmark page) | `data/raw/homberger/` |
+| Gehring & Homberger (2002), 400–1 000 customers | not loaded yet | <https://www.sintef.no/projectweb/top/vrptw/homberger-benchmark/> | — |
 
-Both pages also publish **best-known solutions**. The Solomon 100-customer table has been scraped
-and committed at `data/bks/bks_solomon.csv` (columns: instance, vehicles, distance) so that
-gap-to-best-known is computed from a file in the repository. Add a `bks_homberger.csv` the same way
-when the extended instances are loaded.
+The two SINTEF pages for 25 and 50 customers state that the instances are the first 25 / 50
+customers of the corresponding 100-customer file. Run
 
-## Text format (Solomon-family)
+```powershell
+python tools/derive_solomon_subinstances.py
+```
+
+after extracting the 100-customer files. It writes `C101_25.txt` … `RC208_50.txt` next to — not
+inside — `data/raw/solomon/`. The solver command lines (`python -m routewise.h1`, `routewise.s1`,
+`routewise.scenarios`, `routewise.b1`) iterate `data/raw/solomon/` only, so the default runs keep
+using the original 56 instances and the earlier reports stay comparable.
+
+## Best-known solutions
+
+| File | Source | Rows | Columns |
+| --- | --- | --- | --- |
+| `data/bks/bks_solomon.csv` | 100-customers page, scraped 2026-12-21 | 56 | instance, vehicles, distance |
+| `data/bks/bks_homberger.csv` | 200-customers page, scraped 2027-01-01 | 60 | instance, vehicles, distance |
+
+Values are as published (distance to two decimals). SINTEF minimises vehicles first and distance
+second, so a distance below the published value with more vehicles is not an improvement (see
+`docs/formulation.md`). The derived 25 / 50-customer sets have **no** published best-known solution —
+they are not independent benchmark instances — so `gap_to_bks` stays `NULL` for them.
+
+## Text format (Solomon family)
 
 ```
 <number of vehicles> <capacity>          e.g.   25 200
@@ -26,27 +48,43 @@ XCOORD  YCOORD  DEMAND  READYTIME  DUETIME  SERVICETIME
 ```
 
 The depot is customer 0. Travel time equals Euclidean distance (unit speed), the standard benchmark
-convention. The Gehring & Homberger files use the same layout; check the column headers in each file
-before parsing.
+convention. The Gehring & Homberger files use the same layout with upper-case `.TXT` names
+(`C1_2_1.TXT` …); `iter_instances` reads them unchanged.
 
-## Expected folder after download
+## Expected folder after download and derivation
 
 ```
 data/
 ├── bks/
-│   └── bks_solomon.csv        committed (scraped from the SINTEF table)
+│   ├── bks_solomon.csv        committed (SINTEF 100-customers table)
+│   └── bks_homberger.csv      committed (SINTEF 200-customers table)
 ├── raw/
-│   ├── solomon/       C101.txt ... RC208.txt (the SINTEF zip extracts into In/)
-│   ├── homberger/     c1_2_1.txt ... rc2_10_5.txt
-│   └── solomon-100.zip
-└── routewise.db       created by `python -m routewise.etl` (git-ignored)
+│   ├── solomon/In/            C101.txt ... RC208.txt (from solomon-100.zip)
+│   ├── solomon25/             C101_25.txt ... RC208_25.txt (derived)
+│   ├── solomon50/             C101_50.txt ... RC208_50.txt (derived)
+│   ├── homberger/             C1_2_1.TXT ... RC2_2_10.TXT (from the 200 zip)
+│   └── *.zip                  optional downloaded archives
+└── routewise.db               created by `python -m routewise.etl` (git-ignored)
 ```
 
-## Depot scenario layer (derived, not downloaded)
+## Loaded on the team machine (2027-01-01)
 
-The scenario layer is computed by `routewise.etl` from a benchmark instance:
+`python -m routewise.etl` reports 228 instances (168 Solomon 25 / 50 / 100 + 60 Gehring & Homberger
+200), 21 800 customers, 7 200 vehicles, 3 178 828 distance rows and 116 best-known rows (56 + 60) in
+`data/routewise.db` (about 180 MB, git-ignored). Re-running the ETL rebuilds the same content from
+`data/raw` and `data/bks`.
 
-- mixed fleet — e.g. three 60-parcel vans and one 100-parcel van;
-- 8-hour shifts with a break, 2–4-hour customer windows;
-- disruptions — driver absence, breakdown, +20 % demand;
-- every rule, parameter and random seed stored in the `scenarios` table and the data dictionary.
+## Depot scenario layer — status
+
+The scenario layer announced in the proposal is **partly implemented**, and nothing in it is produced
+by the ETL yet:
+
+- Implemented: `routewise/scenarios.py` builds what-if variants in memory — driver absent, demand
+  +20 %, travel time ±20 % (`scale_travel`, `scale_demand`) — runs H1 / S1 and writes
+  `reports/scenarios_<method>.csv`. The `scenarios` table is still empty.
+- Planned: mixed fleet (e.g. three 60-parcel vans and one 100-parcel van), 8-hour shifts with a
+  break, 2–4-hour customer windows, and storing every rule, parameter and seed in the `scenarios`
+  table and the data dictionary.
+
+The raw benchmark files remain the source of truth for the models; `data/routewise.db` is a
+documented mirror used for reporting and the dashboard.
