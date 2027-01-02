@@ -8,6 +8,11 @@ debugged step by step.
 2. Local search: 2-opt (reverse a segment of a route) and or-opt (move 1-3 consecutive customers
    within or between routes), taking improving moves until none is left.
 3. Fleet repair: if there are more routes than vehicles, dissolve the smallest routes into the rest.
+4. Sweep fallback: when savings + repair still needs more routes than the fleet, an angular
+   sweep with best-position insertion is tried and the feasible routing with fewer routes is
+   kept (important for the tight mixed-fleet depot days, where savings alone can over-split).
+5. Mixed fleet: the search is run with the smallest and the largest capacity; routes are matched
+   to vans largest-capacity-first and a plan is kept only if every route fits its assigned van.
 
 Deterministic: the same instance gives the same plan (unless a time budget cuts the search short).
 A plan that still breaks a rule is returned as it is and the validator reports it.
@@ -18,6 +23,7 @@ Run:  python -m routewise.h1
 from __future__ import annotations
 
 import argparse
+import math
 import sqlite3
 import time
 from pathlib import Path
@@ -33,10 +39,20 @@ EPS = 1e-9
 class _Problem:
     """Node data and distances, indexed 0 (depot) .. n."""
 
-    def __init__(self, instance: Instance):
+    def __init__(self, instance: Instance, capacity: float | None = None):
         self.nodes = [instance.depot, *instance.customers]
-        self.capacity = instance.capacity
-        self.fleet = instance.vehicle_count
+        specs = instance.vehicle_specs()
+        self.specs = specs
+        # Mixed fleets are solved twice: once with the smallest capacity (every route fits
+        # any van) and once with the largest capacity (routes are then matched to vehicles
+        # largest-capacity-first and only kept if every route fits its assigned van).
+        self.capacity = (capacity if capacity is not None
+                         else min((v.capacity for v in specs), default=instance.capacity))
+        self.caps = sorted((v.capacity for v in specs), reverse=True)
+        self.mixed = len(set(self.caps)) > 1
+        self.start_time = max((v.shift_start for v in specs), default=instance.depot.ready_time)
+        self.horizon = min((v.latest_return for v in specs), default=instance.depot.due_time)
+        self.fleet = len(specs)
         self.dist = [[travel_time(a, b) for b in self.nodes] for a in self.nodes]
 
     def length(self, route: list[int]) -> float:
@@ -47,15 +63,24 @@ class _Problem:
         """Capacity, time windows and return to the depot, checked stop by stop."""
         if sum(self.nodes[i].demand for i in route) > self.capacity:
             return False
-        depot = self.nodes[0]
-        t, prev = depot.ready_time, 0
+        t, prev = self.start_time, 0
         for i in route:
             c = self.nodes[i]
             start = max(t + self.dist[prev][i], c.ready_time)
             if start > c.due_time + EPS:
                 return False
             t, prev = start + c.service_time, i
-        return t + self.dist[prev][0] <= depot.due_time + EPS
+        return t + self.dist[prev][0] <= self.horizon + EPS
+
+    def packable(self, routes: list[list[int]]) -> bool:
+        """Can these route loads be matched to the vehicle capacities, largest first?"""
+        loads = sorted((sum(self.nodes[i].demand for i in route) for route in routes),
+                       reverse=True)
+        if not loads:
+            return True
+        if len(loads) > len(self.caps):
+            return loads[0] <= self.caps[0] + EPS
+        return all(load <= cap + EPS for load, cap in zip(loads, self.caps))
 
 
 def _savings(p: _Problem) -> list[list[int]]:
@@ -91,7 +116,8 @@ def _two_opt(p: _Problem, routes: list[list[int]]) -> bool:
         for i in range(len(route) - 1):
             for j in range(i + 2, len(route) + 1):
                 new = route[:i] + route[i:j][::-1] + route[j:]
-                if p.length(new) < base - EPS and p.feasible(new):
+                if (p.length(new) < base - EPS and p.feasible(new)
+                        and p.packable(routes[:r] + [new] + routes[r + 1:])):
                     routes[r] = new
                     return True
     return False
@@ -119,9 +145,18 @@ def _or_opt(p: _Problem, routes: list[list[int]]) -> bool:
                         new = target[:k] + seg + target[k:]
                         if not p.feasible(new) or (a != b and not p.feasible(rest)):
                             continue
-                        routes[b] = new
                         if a != b:
+                            trial = [r for t, r in enumerate(routes) if t not in (a, b)]
+                            trial += [rest, new]
+                        else:
+                            trial = [new if t == a else r for t, r in enumerate(routes)]
+                        if not p.packable(trial):
+                            continue
+                        if a != b:
+                            routes[b] = new
                             routes[a] = rest
+                        else:
+                            routes[b] = new
                         routes[:] = [r for r in routes if r]
                         return True
     return False
@@ -149,10 +184,103 @@ def _reduce_fleet(p: _Problem, routes: list[list[int]]) -> None:
             return  # nothing can be dissolved; the validator reports "fleet"
 
 
+def _sweep_once(p: _Problem, nodes: list[int], start: float,
+                clockwise: bool) -> list[list[int]] | None:
+    """Insert customers in angular order at their cheapest feasible position."""
+    depot = p.nodes[0]
+    order = sorted(
+        nodes,
+        key=lambda i: (((math.atan2(p.nodes[i].y - depot.y, p.nodes[i].x - depot.x) - start)
+                        % (2 * math.pi)), i),
+        reverse=clockwise,
+    )
+    routes: list[list[int]] = []
+    for customer in order:
+        best = None
+        for a, route in enumerate(routes):
+            old = p.length(route)
+            for k in range(len(route) + 1):
+                trial = route[:k] + [customer] + route[k:]
+                if p.feasible(trial):
+                    delta = p.length(trial) - old
+                    if best is None or delta < best[0]:
+                        best = (delta, a, k)
+        if best is None:
+            trial = routes + [[customer]]
+            if not p.packable(trial):
+                return None
+            routes = trial
+        else:
+            trial_route = routes[best[1]][:best[2]] + [customer] + routes[best[1]][best[2]:]
+            if not p.packable(routes[:best[1]] + [trial_route] + routes[best[1] + 1:]):
+                return None
+            routes[best[1]] = trial_route
+    return routes
+
+
+def _sweep(p: _Problem) -> list[list[int]]:
+    """Try angular sweeps and keep the shortest routing with the fewest routes."""
+    nodes = list(range(1, len(p.nodes)))
+    if not nodes:
+        return []
+    depot = p.nodes[0]
+    if len(nodes) <= 200:
+        starts = sorted({round(math.atan2(p.nodes[i].y - depot.y, p.nodes[i].x - depot.x), 12)
+                         for i in nodes})
+    else:
+        starts = [2 * math.pi * i / 36 for i in range(36)]
+    best: list[list[int]] | None = None
+    best_key = None
+    for start in starts:
+        for clockwise in (False, True):
+            candidate = _sweep_once(p, nodes, start, clockwise)
+            if candidate is None:
+                continue
+            key = (len(candidate), sum(p.length(r) for r in candidate))
+            if best_key is None or key < best_key:
+                best, best_key = candidate, key
+            if len(best) <= p.fleet:
+                return best
+    return best or []
+
+
+def _search(p: _Problem, time_left) -> list[list[int]]:
+    """Savings + local search + fleet repair + sweep fallback for one capacity setting."""
+    routes = _savings(p)
+    while time_left() and (_two_opt(p, routes) or _or_opt(p, routes)):
+        pass
+    _reduce_fleet(p, routes)
+    if len(routes) > p.fleet:
+        swept = _sweep(p)
+        if swept and len(swept) < len(routes):
+            routes = swept
+            _reduce_fleet(p, routes)
+    while time_left() and (_two_opt(p, routes) or _or_opt(p, routes)):
+        pass
+    return routes
+
+
+def _assign_vehicles(p: _Problem, routes: list[list[int]]) -> dict[int, int] | None:
+    """Match routes to vehicles by load (largest route to largest van); None if impossible."""
+    if len(routes) > len(p.specs):
+        return None
+    loads = [sum(p.nodes[i].demand for i in r) for r in routes]
+    order = sorted(range(len(routes)), key=lambda i: (-loads[i], i))
+    vehicles = sorted(p.specs, key=lambda v: (-v.capacity, v.vehicle_id))
+    assignment: dict[int, int] = {}
+    for i, vehicle in zip(order, vehicles):
+        if loads[i] > vehicle.capacity + EPS:
+            return None
+        assignment[i] = vehicle.vehicle_id
+    return assignment
+
+
 def build_plan(instance: Instance, seed: int = 0, time_budget: float | None = None) -> Plan:
     """Run savings construction, then local search under time-window feasibility.
 
     ``seed`` is kept for a common method signature; H1 is deterministic and does not use it.
+    For a mixed fleet the search is run with the smallest and the largest capacity; a plan is
+    usable only when every route can be matched to a vehicle that is large enough.
     """
     started = time.perf_counter()
     p = _Problem(instance)
@@ -160,18 +288,47 @@ def build_plan(instance: Instance, seed: int = 0, time_budget: float | None = No
     def time_left() -> bool:
         return time_budget is None or time.perf_counter() - started < time_budget
 
-    routes = _savings(p)
-    while time_left() and (_two_opt(p, routes) or _or_opt(p, routes)):
-        pass
-    _reduce_fleet(p, routes)
-    while time_left() and (_two_opt(p, routes) or _or_opt(p, routes)):
-        pass
+    routes = _search(p, time_left)
+    assignment = _assign_vehicles(p, routes)
+    best = (routes, p, assignment) if assignment is not None else None
+    capacities = {v.capacity for v in p.specs}
+    if len(capacities) > 1 and time_left():
+        big = _Problem(instance, capacity=max(capacities))
+        big_routes = _search(big, time_left)
+        big_assignment = _assign_vehicles(big, big_routes)
+        if big_assignment is not None:
+            big_cost = sum(big.length(r) for r in big_routes)
+            if best is None or big_cost < sum(best[1].length(r) for r in best[0]) - EPS:
+                best = (big_routes, big, big_assignment)
+    if best is None:
+        # Neither setting matched the capacities; try a sweep that keeps the load distribution
+        # packable into the fleet.
+        big = _Problem(instance, capacity=max(capacities))
+        swept = _sweep(big)
+        if swept:
+            while time_left() and (_two_opt(big, swept) or _or_opt(big, swept)):
+                pass
+            assignment = _assign_vehicles(big, swept)
+            if assignment is not None:
+                best = (swept, big, assignment)
+        if best is None:
+            # Still impossible; return the small-van result and let the validator report it.
+            best = (routes, p, None)
+    routes, p, assignment = best
 
     plan = Plan(
         instance=instance.name,
         method="H1",
-        routes=[Route(vehicle_id=v, customers=[p.nodes[i].customer_id for i in r])
-                for v, r in enumerate(routes, start=1)],
+        routes=[
+            Route(
+                vehicle_id=(assignment[i] if assignment is not None
+                            else p.specs[i].vehicle_id if i < len(p.specs)
+                            else max((v.vehicle_id for v in p.specs), default=0)
+                            + (i - len(p.specs) + 1)),
+                customers=[p.nodes[i].customer_id for i in r],
+            )
+            for i, r in enumerate(routes)
+        ],
         time_budget=time_budget,
     )
     plan.total_distance = metrics.total_distance(instance, plan)

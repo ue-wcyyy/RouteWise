@@ -10,7 +10,8 @@ def route_schedule(instance: Instance, route) -> tuple[list[float], list[float],
     """Arrival, departure times and cumulative load per stop, plus the return time."""
     by_id = instance.by_id()
     depot = instance.depot
-    t = depot.ready_time
+    spec = instance.vehicle_spec(route.vehicle_id)
+    t = spec.shift_start if spec is not None else depot.ready_time
     prev = depot
     arrivals: list[float] = []
     departures: list[float] = []
@@ -68,7 +69,8 @@ def evaluate(instance: Instance, plan: Plan) -> dict:
     late = 0.0
     served = 0
     for route in plan.routes:
-        t = depot.ready_time
+        spec = instance.vehicle_spec(route.vehicle_id)
+        t = spec.shift_start if spec is not None else depot.ready_time
         prev = depot
         for cid in route.customers:
             customer = by_id.get(cid)

@@ -32,12 +32,33 @@ class Customer:
 
 
 @dataclass(frozen=True)
+class Vehicle:
+    """One vehicle of the fleet (heterogeneous capacity / shift are supported).
+
+    ``shift_end`` is the end of the paid shift. ``break_minutes`` is a reserved rest /
+    hand-over block at the end of the shift: the vehicle must be back at the depot by
+    ``shift_end - break_minutes`` (the ``latest_return`` property).
+    """
+
+    vehicle_id: int
+    capacity: int
+    shift_start: float
+    shift_end: float
+    break_minutes: float = 0.0
+
+    @property
+    def latest_return(self) -> float:
+        return self.shift_end - self.break_minutes
+
+
+@dataclass(frozen=True)
 class Instance:
     name: str
     vehicle_count: int
     capacity: int
     depot: Customer
     customers: tuple[Customer, ...]
+    fleet: tuple[Vehicle, ...] = ()
 
     @property
     def n_customers(self) -> int:
@@ -45,6 +66,18 @@ class Instance:
 
     def by_id(self) -> dict[int, Customer]:
         return {c.customer_id: c for c in self.customers}
+
+    def vehicle_specs(self) -> tuple[Vehicle, ...]:
+        """Return the fleet. A benchmark instance without ``fleet`` is homogeneous."""
+        if self.fleet:
+            return self.fleet
+        return tuple(
+            Vehicle(i, self.capacity, self.depot.ready_time, self.depot.due_time)
+            for i in range(1, self.vehicle_count + 1)
+        )
+
+    def vehicle_spec(self, vehicle_id: int) -> Vehicle | None:
+        return next((v for v in self.vehicle_specs() if v.vehicle_id == vehicle_id), None)
 
 
 def _numbers(line: str) -> list[float]:

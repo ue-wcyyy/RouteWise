@@ -18,3 +18,7 @@ TIME_BUDGET_LARGE = 180     # up to 1 000 customers
 
 # Method codes used in the database and in reports.
 METHODS = ("B1", "H1", "S1")
+
+# Depot scenario layer (proposal §5): one reproducible day per seed and benchmark base.
+DEPOT_SEED = 7
+DEPOT_SEEDS = (7,)

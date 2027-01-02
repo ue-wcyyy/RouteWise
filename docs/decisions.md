@@ -47,3 +47,43 @@ changing the scope of reproduced results.
 
 **Consequence.** `gap_to_bks` is `NULL` for the 25 / 50 sets; GH 400–1 000 still need loading; the
 derived and GH 200 instances are not yet part of the default CLI sweeps (library access works).
+
+## D3 — Depot scenario layer implemented in the ETL (2027-01-02)
+
+**Decision.** Implement the operating layer promised in proposal §5 instead of leaving it as a
+presentation example. The ETL derives one seeded day per Solomon 100-customer base
+(`C101_DEPOT_S7` … `RC208_DEPOT_S7`, seed 7): 40–120 sampled orders, a mixed fleet of 3–6 vans
+(60-parcel vans, plus one 100-parcel van from four vans up), an 8-hour shift 0–480 with a
+30-minute break reserved at the end (latest return 450), 2–4-hour windows around a
+nearest-neighbour reference route, a uniform 5-minute hand-over, and demand at about 60 % of fleet
+capacity. Each day is written to `depot`/`customers`/`orders`/`vehicles`/`distance_matrix` and one
+`scenarios` row. `vehicles.break_minutes` was added, with 0 for benchmark rows; benchmark instances
+keep their homogeneous vehicles (synthesised from `vehicle_count`). All models read
+`Instance.vehicle_specs()`. H1 solves mixed fleets twice (smallest and largest capacity), matches
+routes to vans largest-first, and keeps a plan only if every route fits its assigned van; S1 uses
+the per-vehicle capacities directly. Scenario runs use `--layer depot` and write
+`reports/scenarios_<method>_depot.csv`; `runs.scenario_id` links every depot run to its stored day.
+
+**Evidence.** ETL: 284 instances (228 benchmark + 56 depot days), 26 003 customers, 7 434 vehicles,
+3 518 653 distance rows, 56 `scenarios` rows, 116 best-known rows. H1 base on the 56 depot days:
+56/56 feasible, 100 % on-time, mean 677.7 distance units, 4.2 vans, violations 0. H1 what-if
+scenarios (280 rows): base 0 violations, travel −20 % 0, travel +20 % 52 violations (26 days),
+demand +20 % 14 violations (7 days), driver absent 110 violations (55 days). The remaining
+violations are fleet violations where H1 cannot fit the day into the reduced/expanded fleet;
+the validator reports them rather than hiding them. On the six-day S1 sample (5 s budget,
+`reports/scenarios_s1_depot.csv`) base, demand +20 % and travel −20 % have zero violations;
+travel +20 % misses 2 customers and driver absent misses 22 — S1 stays within the fleet by
+dropping customers. Tests: 46 pass with OR-Tools installed (6 skip without it: five S1 tests
+plus the S1 fleet test).
+
+**Rationale.** The proposal and the rubric promise a real scenario layer; leaving mixed fleet,
+shift with break, windows and seeds unimplemented would make the sensitivity analysis a mock-up.
+Keeping the 56 benchmark instances homogeneous preserves comparability with published best-known
+values, while the derived layer makes the manager's constraints binding. Seeding by
+`f"{seed}:{base.name}"` gives varied, reproducible days instead of 56 identical samples.
+
+**Consequence.** The break is modelled as a reserved end-of-shift block, not a mid-route pause;
+H1 remains conservative on heterogeneous fleets and reports fleet violations where its repair
+cannot find a plan within the available vans; `data/routewise.db` is still a documented mirror
+(solving reads the raw files), and `scenarios` stores the base day definition, while the five
+what-if variants are computed in memory from those parameters.

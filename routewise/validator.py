@@ -54,18 +54,33 @@ def validate(instance: Instance, plan: Plan) -> list[Violation]:
         if cid not in seen:
             violations.append(Violation("missing", None, cid, "customer not served"))
 
+    specs = instance.vehicle_specs()
     used = sum(1 for r in plan.routes if r.customers)
-    if used > instance.vehicle_count:
+    if used > len(specs):
         violations.append(
             Violation("fleet", None, None,
-                      f"{used} routes used, only {instance.vehicle_count} vehicles available")
+                      f"{used} routes used, only {len(specs)} vehicles available")
         )
 
+    seen_vehicles: set[int] = set()
     for route in plan.routes:
         if not route.customers:
             continue
+        spec = instance.vehicle_spec(route.vehicle_id)
+        if spec is None:
+            violations.append(
+                Violation("fleet", route.vehicle_id, None,
+                          f"vehicle {route.vehicle_id} is not in the fleet")
+            )
+            continue
+        if route.vehicle_id in seen_vehicles:
+            violations.append(
+                Violation("fleet", route.vehicle_id, None,
+                          f"vehicle {route.vehicle_id} is used by more than one route")
+            )
+        seen_vehicles.add(route.vehicle_id)
         prev = depot
-        t = depot.ready_time
+        t = spec.shift_start
         load = 0
         for cid in route.customers:
             customer = by_id.get(cid)
@@ -81,16 +96,18 @@ def validate(instance: Instance, plan: Plan) -> list[Violation]:
             t = start + customer.service_time
             load += customer.demand
             prev = customer
-        if load > instance.capacity:
+        if load > spec.capacity:
             violations.append(
                 Violation("capacity", route.vehicle_id, None,
-                          f"load {load} > capacity {instance.capacity}")
+                          f"load {load} > capacity {spec.capacity}")
             )
         back = t + travel_time(prev, depot)
-        if back > depot.due_time + 1e-9:
+        latest = spec.latest_return
+        if back > latest + 1e-9:
             violations.append(
                 Violation("shift_end", route.vehicle_id, None,
-                          f"returns {back:.1f}, horizon {depot.due_time:.1f}")
+                          f"returns {back:.1f}, shift ends {spec.shift_end:.1f} "
+                          f"(break {spec.break_minutes:.1f} min)")
             )
 
     return violations

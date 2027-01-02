@@ -18,6 +18,9 @@ def save_result(conn: sqlite3.Connection, instance: Instance, plan: Plan) -> dic
     known = conn.execute("SELECT distance FROM best_known WHERE instance=?",
                          (instance.name,)).fetchone()
     gap = metrics.gap_to_best_known(result["distance"], known[0]) if known else None
+    scenario = conn.execute("SELECT scenario_id FROM scenarios WHERE scenario_id=?",
+                            (instance.name,)).fetchone()
+    scenario_id = scenario[0] if scenario else None
     feasible = 0 if violations else 1
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     plan_id = f"{plan.method}-{instance.name}"
@@ -45,7 +48,7 @@ def save_result(conn: sqlite3.Connection, instance: Instance, plan: Plan) -> dic
         "INSERT INTO runs (instance, method, seed, time_budget, runtime_s, distance, vehicles, "
         "gap_to_bks, validator_ok, scenario_id, executed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         (instance.name, plan.method, plan.seed, plan.time_budget, plan.runtime_s,
-         result["distance"], result["vehicles_used"], gap, feasible, None, now),
+         result["distance"], result["vehicles_used"], gap, feasible, scenario_id, now),
     )
     return {
         "instance": instance.name,

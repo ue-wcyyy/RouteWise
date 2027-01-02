@@ -36,7 +36,9 @@ def build_plan(instance: Instance, time_budget: float = 60.0, seed: int = 0) -> 
     """
     started = time.perf_counter()
     nodes = [instance.depot, *instance.customers]
-    manager = pywrapcp.RoutingIndexManager(len(nodes), instance.vehicle_count, 0)
+    specs = instance.vehicle_specs()
+    num_vehicles = len(specs)
+    manager = pywrapcp.RoutingIndexManager(len(nodes), num_vehicles, 0)
     routing = pywrapcp.RoutingModel(manager)
 
     dist = [[round(travel_time(a, b) * SCALE) for b in nodes] for a in nodes]
@@ -49,22 +51,26 @@ def build_plan(instance: Instance, time_budget: float = 60.0, seed: int = 0) -> 
     demand = routing.RegisterUnaryTransitCallback(
         lambda i: nodes[manager.IndexToNode(i)].demand)
     routing.SetArcCostEvaluatorOfAllVehicles(cost)
-    routing.AddDimension(demand, 0, instance.capacity, True, "load")
+    routing.AddDimensionWithVehicleCapacity(
+        demand, 0, [spec.capacity for spec in specs], True, "load")
 
-    start = math.ceil(instance.depot.ready_time * SCALE)
-    horizon = math.floor(instance.depot.due_time * SCALE + 1e-6)
+    min_start = math.ceil(min(spec.shift_start for spec in specs) * SCALE)
+    horizon = math.floor(max(spec.latest_return for spec in specs) * SCALE + 1e-6)
     routing.AddDimension(duration, horizon, horizon, False, "time")
     clock = routing.GetDimensionOrDie("time")
-    for vehicle in range(instance.vehicle_count):
+    for vehicle, spec in enumerate(specs):
+        start = math.ceil(spec.shift_start * SCALE)
+        end = math.floor(spec.latest_return * SCALE + 1e-6)
         clock.CumulVar(routing.Start(vehicle)).SetRange(start, start)
+        clock.CumulVar(routing.End(vehicle)).SetRange(start, end)
 
     for node, customer in enumerate(nodes[1:], start=1):
         index = manager.NodeToIndex(node)
         routing.AddDisjunction([index], DROP_PENALTY)
         ready = math.ceil(customer.ready_time * SCALE)
         due = math.floor(customer.due_time * SCALE + 1e-6)
-        if max(ready, start) <= due:
-            clock.CumulVar(index).SetRange(max(ready, start), due)
+        if max(ready, min_start) <= due:
+            clock.CumulVar(index).SetRange(max(ready, min_start), due)
         else:
             routing.ActiveVar(index).SetValue(0)
 
@@ -76,14 +82,14 @@ def build_plan(instance: Instance, time_budget: float = 60.0, seed: int = 0) -> 
     solution = routing.SolveWithParameters(params)
     routes: list[Route] = []
     if solution is not None:
-        for vehicle in range(instance.vehicle_count):
+        for vehicle, spec in enumerate(specs):
             index = solution.Value(routing.NextVar(routing.Start(vehicle)))
             stops = []
             while not routing.IsEnd(index):
                 stops.append(nodes[manager.IndexToNode(index)].customer_id)
                 index = solution.Value(routing.NextVar(index))
             if stops:
-                routes.append(Route(vehicle_id=len(routes) + 1, customers=stops))
+                routes.append(Route(vehicle_id=spec.vehicle_id, customers=stops))
 
     plan = Plan(instance=instance.name, method="S1", routes=routes,
                 time_budget=time_budget)

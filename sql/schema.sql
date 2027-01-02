@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS vehicles (
     capacity     INTEGER NOT NULL,
     shift_start  REAL    NOT NULL,
     shift_end    REAL    NOT NULL,
+    break_minutes REAL   NOT NULL DEFAULT 0,
     PRIMARY KEY (instance, vehicle_id)
 );
 

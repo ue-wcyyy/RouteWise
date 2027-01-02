@@ -39,6 +39,7 @@ override. A human approves every plan.
 RouteWise/
 ├── routewise/              Python package (data, models, evaluation)
 │   ├── instances.py        Parser for Solomon / Gehring & Homberger instances
+│   ├── depot.py            Seeded depot operating days (mixed fleet, shift + break, windows)
 │   ├── plan.py             Plan data model shared by every method
 │   ├── validator.py        Independent feasibility checker (no solver imports)
 │   ├── b1.py               B1 — today's practice rebuilt
@@ -73,9 +74,12 @@ python -m routewise.etl
 python -m routewise.b1
 # 5. Run S1 (OR-Tools); about 28 min at 30 s per instance
 python -m routewise.s1 --budget 30
-# 6. Run the dashboard
+# 6. Run H1 on the 56 depot days (stored with runs.scenario_id) and their what-if scenarios
+python -m routewise.depot --method H1
+python -m routewise.scenarios --layer depot --method H1
+# 7. Run the dashboard
 streamlit run dashboard/app.py
-# 7. Run the tests (standard library only; OR-Tools tests skip when it is missing)
+# 8. Run the tests (standard library only; OR-Tools tests skip when it is missing)
 python -m unittest discover -s tests -t .
 ```
 
@@ -98,10 +102,12 @@ benchmark families, distributed through the SINTEF TOP library:
 
 Best-known solutions are committed under `data/bks/` (SINTEF 100- and 200-customers tables, 56 + 60
 rows). On top of a benchmark instance the proposal derives a **depot scenario layer**: a mixed
-fleet, shifts with a break, 2–4-hour windows and disruption events. Status on 2027-01-01:
-disruptions (driver absence, +20 % demand, ±20 % travel time) run in memory through
-`routewise/scenarios.py`; mixed fleet, shift with break and storing scenarios in the `scenarios`
-table are planned. Every derived rule, parameter and seed is recorded in the data dictionary.
+fleet, shifts with a break, 2–4-hour windows and disruption events. Status on 2027-01-02: the ETL
+generates 56 seeded depot days (`C101_DEPOT_S7` … `RC208_DEPOT_S7`, 40–120 orders, 3–6 vans with
+60 / 100 parcel capacities, 8-hour shift, 30-minute end-of-shift break, 2–4-hour windows, demand
+≈ 60 % of capacity) and stores one `scenarios` row per day. `routewise/scenarios.py` runs the what-if
+variants on those days and writes `reports/scenarios_<method>_depot.csv`; every depot run links to
+its scenario through `runs.scenario_id`. See `docs/decisions.md` D3 and `docs/data_dictionary.md`.
 
 **Known limitations** (carried in the proposal and the report): Euclidean distances ignore congestion
 and one-way streets; benchmark vehicles are identical, so our mixed fleet is a derived layer; demand
@@ -123,6 +129,9 @@ Three methods are compared on the same instances:
 | **S1** | Google OR-Tools guided local search; CP-SAT on small instances | strong off-the-shelf reference |
 
 Every plan produced by any method passes the **independent validator** before it is reported.
+On mixed fleets H1 solves twice (smallest and largest capacity), matches routes to vans
+largest-first and keeps a plan only if every route fits its assigned van; S1 uses per-vehicle
+capacities directly.
 
 ## Status
 
@@ -130,7 +139,8 @@ Every plan produced by any method passes the **independent validator** before it
 | --- | --- | --- |
 | Nov 2026 | Proposal (2 pages) submitted | done — see `docs/proposal/` |
 | Nov 2026 | Proposal presentation (6 + 4 min) | done — see `docs/presentation/` |
-| Dec 2026 | Data, schema, validator, baseline B1 | done — 228 instances loaded (168 Solomon + 60 GH 200), 116 best-known rows, 32 tests pass (5 skip without OR-Tools) |
+| Dec 2026 | Data, schema, validator, baseline B1 | done — 228 benchmark instances loaded (168 Solomon + 60 GH 200), 116 best-known rows |
+| Jan 2027 | Depot scenario layer (P2) | done — 56 seeded depot days in the database and `scenarios`, mixed fleet / shift + break / windows, scenario CSV; 46 tests pass (all, OR-Tools installed) |
 | Jan 2027 | Evaluation, report, final package | planned |
 | Jan 2027 | Final demonstration | planned |
 

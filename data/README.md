@@ -67,24 +67,27 @@ data/
 └── routewise.db               created by `python -m routewise.etl` (git-ignored)
 ```
 
-## Loaded on the team machine (2027-01-01)
+## Loaded on the team machine (2027-01-02)
 
-`python -m routewise.etl` reports 228 instances (168 Solomon 25 / 50 / 100 + 60 Gehring & Homberger
-200), 21 800 customers, 7 200 vehicles, 3 178 828 distance rows and 116 best-known rows (56 + 60) in
-`data/routewise.db` (about 180 MB, git-ignored). Re-running the ETL rebuilds the same content from
-`data/raw` and `data/bks`.
+`python -m routewise.etl` reports 284 instances: 228 benchmark instances (168 Solomon
+25 / 50 / 100 + 60 Gehring & Homberger 200) plus the 56 derived depot days (`C101_DEPOT_S7` …
+`RC208_DEPOT_S7`), with 26 003 customers, 7 434 vehicles, 3 518 653 distance rows, 56 scenario rows
+and 116 best-known rows (56 + 60) in `data/routewise.db` (about 204 MB, git-ignored). Re-running the
+ETL rebuilds the same content from `data/raw` and `data/bks`.
 
 ## Depot scenario layer — status
 
-The scenario layer announced in the proposal is **partly implemented**, and nothing in it is produced
-by the ETL yet:
+The scenario layer announced in the proposal is **implemented** in `routewise/depot.py` and written
+by the ETL:
 
-- Implemented: `routewise/scenarios.py` builds what-if variants in memory — driver absent, demand
-  +20 %, travel time ±20 % (`scale_travel`, `scale_demand`) — runs H1 / S1 and writes
-  `reports/scenarios_<method>.csv`. The `scenarios` table is still empty.
-- Planned: mixed fleet (e.g. three 60-parcel vans and one 100-parcel van), 8-hour shifts with a
-  break, 2–4-hour customer windows, and storing every rule, parameter and seed in the `scenarios`
-  table and the data dictionary.
+- Each of the 56 Solomon 100-customer bases becomes one seeded operating day (default seed 7):
+  40–120 sampled orders, mixed fleet of 3–6 vans (60-parcel vans plus a 100-parcel van from four
+  vans up), 8-hour shift with a 30-minute break reserved at the end, 2–4-hour windows, 5-minute
+  hand-overs, demand ≈ 60 % of fleet capacity. The day is stored as regular instance rows and one
+  `scenarios` row with its parameters and seed. See `routewise/depot.py` and decision D3.
+- What-if runs: `routewise/scenarios.py` transforms a stored day in memory — driver absent, demand
+  +20 %, travel time ±20 % — runs H1 / S1 and writes `reports/scenarios_<method>_depot.csv`. Every
+  depot run links back through `runs.scenario_id`.
 
 The raw benchmark files remain the source of truth for the models; `data/routewise.db` is a
 documented mirror used for reporting and the dashboard.
